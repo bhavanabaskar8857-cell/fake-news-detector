@@ -15,5 +15,4 @@ Classifies news articles as real or fake using TF-IDF and Logistic Regression.
 ## Planned
 - FastAPI prediction service
 - Spring Boot backend with login and history
-- Deepfake image detection# fake-news-detector
-Deep Learning/Transformers (BERT,RoBERTa)
+- Deepfake image detection

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake News Detector</title>
+<style>
+  body{font-family:Arial,sans-serif;background:#f3f4f6;margin:0;padding:24px;color:#111827}
+  .wrap{max-width:720px;margin:0 auto}
+  h1{margin:0 0 4px}
+  p.sub{margin:0 0 20px;color:#6b7280}
+  .card{background:#fff;border-radius:10px;padding:20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+  input,textarea{width:100%;box-sizing:border-box;padding:10px;margin:6px 0 10px;border:1px solid #d1d5db;border-radius:6px;font-size:15px}
+  textarea{min-height:140px}
+  button{background:#2563eb;color:#fff;border:0;padding:10px 16px;border-radius:6px;font-size:15px;cursor:pointer;margin-right:8px}
+  button.secondary{background:#6b7280}
+  button:disabled{opacity:.6;cursor:wait}
+  .msg{margin-top:8px;font-size:14px}
+  .error{color:#b91c1c}
+  .ok{color:#047857}
+  .result{font-size:20px;font-weight:bold;padding:12px;border-radius:6px;margin-top:12px}
+  .fake{background:#fee2e2;color:#991b1b}
+  .real{background:#d1fae5;color:#065f46}
+  .unsure{background:#fef3c7;color:#92400e}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:6px;border-bottom:1px solid #e5e7eb}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Fake News Detector</h1>
+  <p class="sub">Paste a news article and find out if it looks real or fake.</p>
+
+  <div id="authCard" class="card">
+    <h3>Sign up or log in</h3>
+    <input id="username" placeholder="Username">
+    <input id="password" type="password" placeholder="Password (at least 6 characters)">
+    <button onclick="register()">Sign up</button>
+    <button onclick="login()">Log in</button>
+    <div id="authMsg" class="msg"></div>
+  </div>
+
+  <div id="appCard" class="card hidden">
+    <h3>Check a news article</h3>
+    <textarea id="newsText" placeholder="Paste the news text here..."></textarea>
+    <button id="checkBtn" onclick="checkNews()">Check</button>
+    <button class="secondary" onclick="logout()">Log out</button>
+    <div id="checkMsg" class="msg"></div>
+    <div id="result"></div>
+  </div>
+
+  <div id="historyCard" class="card hidden">
+    <h3>Recent checks</h3>
+    <table>
+      <thead><tr><th>Time</th><th>Result</th><th>Confidence</th><th>Text</th></tr></thead>
+      <tbody id="historyBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  let token = null;
+  try { token = localStorage.getItem("token"); } catch (e) {}
+
+  const $ = id => document.getElementById(id);
+
+  function headers() {
+    return { "Content-Type": "application/json", "Authorization": "Bearer " + token };
+  }
+
+  function showScreen() {
+    const loggedIn = !!token;
+    $("authCard").classList.toggle("hidden", loggedIn);
+    $("appCard").classList.toggle("hidden", !loggedIn);
+    $("historyCard").classList.toggle("hidden", !loggedIn);
+    if (loggedIn) loadHistory();
+  }
+
+  function setMsg(id, text, isError) {
+    const el = $(id);
+    el.textContent = text;
+    el.className = "msg " + (isError ? "error" : "ok");
+  }
+
+  async function register() {
+    const res = await fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("username").value, password: $("password").value })
+    });
+    const data = await res.json();
+    setMsg("authMsg", data.message || data.error, !res.ok);
+  }
+
+  async function login() {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("username").value, password: $("password").value })
+    });
+    const data = await res.json();
+    if (!res.ok) { setMsg("authMsg", data.error, true); return; }
+    token = data.token;
+    try { localStorage.setItem("token", token); } catch (e) {}
+    $("password").value = "";
+    setMsg("authMsg", "", false);
+    showScreen();
+  }
+
+  function logout() {
+    token = null;
+    try { localStorage.removeItem("token"); } catch (e) {}
+    $("result").innerHTML = "";
+    showScreen();
+  }
+
+  async function checkNews() {
+    const text = $("newsText").value.trim();
+    if (!text) { setMsg("checkMsg", "Please paste some news text first.", true); return; }
+    const btn = $("checkBtn");
+    btn.disabled = true;
+    setMsg("checkMsg", "Checking... the first check can take up to 50 seconds.", false);
+    $("result").innerHTML = "";
+    try {
+      const res = await fetch("/api/check", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ text: text })
+      });
+      if (res.status === 401) { logout(); return; }
+      if (!res.ok) { setMsg("checkMsg", "Something went wrong. Please try again.", true); return; }
+      const data = await res.json();
+      const pct = (data.confidence * 100).toFixed(1);
+      const box = document.createElement("div");
+      if (data.confidence < 0.6) {
+        box.className = "result unsure";
+        box.textContent = "Not sure (" + pct + "% " + data.label + ")";
+      } else {
+        box.className = "result " + data.label;
+        box.textContent = data.label.toUpperCase() + " (" + pct + "% confident)";
+      }
+      $("result").appendChild(box);
+      setMsg("checkMsg", "", false);
+      loadHistory();
+    } catch (e) {
+      setMsg("checkMsg", "Could not reach the server.", true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function loadHistory() {
+    const res = await fetch("/api/history", { headers: headers() });
+    if (res.status === 401) { logout(); return; }
+    const rows = await res.json();
+    const body = $("historyBody");
+    body.innerHTML = "";
+    rows.forEach(r => {
+      const tr = document.createElement("tr");
+      const shortText = r.text.length > 60 ? r.text.slice(0, 60) + "..." : r.text;
+      [new Date(r.checkedAt).toLocaleString(), r.label, (r.confidence * 100).toFixed(1) + "%", shortText]
+        .forEach(v => { const td = document.createElement("td"); td.textContent = v; tr.appendChild(td); });
+      body.appendChild(tr);
+    });
+  }
+
+  showScreen();
+</script>
+</body>
+</html>

@@ -9,6 +9,7 @@ A full-stack web app that checks whether a news article looks \*\*real or fake\*
 \*\*Live demo:\*\* https://fake-news-java-viho.onrender.com
 
 \*\*API docs (Swagger):\*\* https://fake-news-java-viho.onrender.com/swagger-ui.html
+https://youtu.be/ivCfeDrvDVs
 
 
 
